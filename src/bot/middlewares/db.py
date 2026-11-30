@@ -12,12 +12,12 @@ from bot.middlewares.types import Handler
 logger = logging.getLogger(__name__)
 
 
-class DbSessionMiddleware(BaseMiddleware):
-    """Open an ``AsyncSession`` for each update and commit it when the handler succeeds.
+class DbMiddleware(BaseMiddleware):
+    """Open an ``AsyncSession`` for each update and hand it over as ``session``.
 
-    The session is injected into handlers and later middlewares as ``session``. If an
-    exception is raised nothing is committed, and the open transaction is rolled back when
-    the session closes. Handlers normally do not need to call ``commit()`` themselves.
+    The middleware never commits. The transaction boundary belongs to the services: one public
+    mutating service method is one transaction. Whatever is left uncommitted when the update has
+    been processed (or has failed) is rolled back, and the session is always closed.
     """
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
@@ -29,23 +29,16 @@ class DbSessionMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
-        async with self._session_factory() as session:
-            data["session"] = session
+        session = self._session_factory()
+        data["session"] = session
+        try:
+            return await handler(event, data)
+        finally:
             try:
-                result = await handler(event, data)
+                if session.in_transaction():
+                    await session.rollback()
             except Exception:
-                await session.rollback()
-                raise
-
-            # Skip the empty commit when nothing was written (common case after
-            # UserMiddleware already committed the profile refresh).
-            if session.new or session.dirty or session.deleted:
-                logger.debug(
-                    "Committing session changes: new=%d, dirty=%d, deleted=%d",
-                    len(session.new),
-                    len(session.dirty),
-                    len(session.deleted),
-                )
-                await session.commit()
-                logger.debug("Session commit completed successfully")
-            return result
+                # A broken connection must not hide the original exception of the handler.
+                logger.warning("Rollback of the update session failed", exc_info=True)
+            finally:
+                await session.close()

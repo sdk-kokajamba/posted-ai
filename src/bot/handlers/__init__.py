@@ -2,14 +2,32 @@
 
 from aiogram import Router
 
-from bot.handlers import admin, common, errors, fallback, membership
+from bot.handlers import (
+    admin,
+    autoposts,
+    channels,
+    common,
+    fallback,
+    membership,
+    moderation,
+    onboarding,
+    posts,
+    prompts,
+    settings,
+)
 
 router = Router(name="root")
 router.include_routers(
-    admin.router,
-    common.router,
     membership.router,
-    errors.router,
+    common.router,
+    onboarding.router,
+    channels.router,
+    prompts.router,
+    autoposts.router,
+    posts.router,
+    moderation.router,
+    settings.router,
+    admin.router,
     # The fallback router must stay last: it answers everything nobody else handled.
     fallback.router,
 )

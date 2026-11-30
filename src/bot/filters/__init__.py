@@ -1,5 +1,5 @@
 """Custom filters."""
 
-from bot.filters.admin import IsAdmin
+from bot.filters.admin import IsBotAdmin
 
-__all__ = ["IsAdmin"]
+__all__ = ["IsBotAdmin"]

@@ -43,6 +43,14 @@ async def engine() -> AsyncIterator[AsyncEngine]:
 
 
 @pytest_asyncio.fixture
+async def bare_engine() -> AsyncIterator[AsyncEngine]:
+    """In-memory SQLite without any tables, for tests that do not need the schema."""
+    engine = create_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+    yield engine
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
 async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
     async with create_session_factory(engine)() as session:
         yield session

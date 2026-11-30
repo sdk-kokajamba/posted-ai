@@ -1,25 +1,17 @@
-services:
-  bot:
-    build: .
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      # Override the values from .env so the bot talks to the services below
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-bot}:${POSTGRES_PASSWORD:-bot}@postgres:5432/${POSTGRES_DB:-bot}
-      REDIS_URL: redis://redis:6379/0
-    command: ["sh", "-c", "alembic upgrade head && exec python -m bot"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    # Webhook mode: set WEBHOOK_BASE_URL and WEBHOOK_SECRET in .env, put a reverse proxy with
-    # HTTPS in front of the bot and publish the port:
-    # ports:
-    #   - "8080:8080"
+# Services: db (PostgreSQL), migrate (one-off), bot, scheduler.
+# bot and scheduler start only after the migrations have finished successfully.
+# Everything reads the same .env; DATABASE_URL is overridden below to point at the db service.
 
-  postgres:
-    image: postgres:17-alpine
+x-app: &app
+  build: .
+  image: postedai
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-bot}:${POSTGRES_PASSWORD:-bot}@db:5432/${POSTGRES_DB:-bot}
+
+services:
+  db:
+    image: postgres:16
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-bot}
@@ -33,18 +25,36 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  bot:
+    <<: *app
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
+    command: ["python", "-m", "bot"]
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # The scheduler process is implemented in a later stage (M6). Until then it is excluded
+  # from `docker compose up`; enable it with `docker compose --profile scheduler up`.
+  scheduler:
+    <<: *app
+    restart: unless-stopped
+    command: ["python", "-m", "bot.scheduler"]
+    profiles: ["scheduler"]
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   postgres_data:
-  redis_data:

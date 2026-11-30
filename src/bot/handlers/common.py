@@ -1,49 +1,38 @@
-"""Start and help commands and the main menu."""
+"""Commands ``/start /menu /help /cancel``.
 
-from aiogram import F, Router
-from aiogram.filters import Command, CommandStart
+Commands interrupt any FSM state, so every handler of this router matches ``StateFilter("*")``.
+"""
+
+from aiogram import Router
+from aiogram.filters import Command, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
-from sqlalchemy.ext.asyncio import AsyncSession
+from aiogram.types import Message
 
-from bot.config import Settings
-from bot.db.models import User
-from bot.keyboards.callbacks import MenuAction, MenuCallback
-from bot.keyboards.reply import menu_main_reply
-
-MAIN_MENU_TEXT = "Главное меню."
+from bot.keyboards.texts import HELP_TEXT, HOME_TEXT, START_STUB_TEXT
 
 router = Router(name="common")
-
-
-def render_help(*, is_admin: bool) -> str:
-    """Build the help text; admins also see the admin-only commands."""
-    lines = [
-        "<b>Доступные команды</b>",
-        "/start — главное меню",
-    ]
-    if is_admin:
-        lines.append("/stats — статистика бота (только для админов)")
-    return "\n".join(lines)
+router.message.filter(StateFilter("*"))
+router.callback_query.filter(StateFilter("*"))
 
 
 @router.message(CommandStart())
-async def cmd_start(
-    message: Message, state: FSMContext, session: AsyncSession, user: User, created: bool
-) -> None:
-    # /start always returns the user to a clean state.
+async def cmd_start(message: Message, state: FSMContext) -> None:
     await state.clear()
-    await message.answer(MAIN_MENU_TEXT, reply_markup=menu_main_reply())
+    await message.answer(START_STUB_TEXT)
 
 
-@router.callback_query(MenuCallback.filter(F.action == MenuAction.MAIN))
-async def cb_menu(callback: CallbackQuery, state: FSMContext) -> None:
+@router.message(Command("menu"))
+async def cmd_menu(message: Message, state: FSMContext) -> None:
     await state.clear()
-    if isinstance(callback.message, Message):
-        await callback.message.delete()
-        await callback.message.answer(MAIN_MENU_TEXT, reply_markup=menu_main_reply())
+    await message.answer(HOME_TEXT)
+
+
+@router.message(Command("cancel"))
+async def cmd_cancel(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await message.answer(HOME_TEXT)
 
 
 @router.message(Command("help"))
-async def cmd_help(message: Message, user: User, settings: Settings) -> None:
-    await message.answer(render_help(is_admin=user.id in settings.admin_ids))
+async def cmd_help(message: Message) -> None:
+    await message.answer(HELP_TEXT)

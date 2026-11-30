@@ -1,65 +1,60 @@
-"""Application entry point: wires settings, logging and the chosen update delivery mode."""
+"""Entry point of the bot process: ``python -m bot``."""
 
 import asyncio
 import logging
+from typing import Final
 
-from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
-from aiohttp import web
+from pydantic import ValidationError
 
-from bot.config import Settings, get_settings
-from bot.factory import create_bot, create_dispatcher
-from bot.logger import setup_logging
+from bot import logger as bot_logger
+from bot.clock import SystemClock
+from bot.config import Settings
+from bot.db.engine import create_engine, create_session_factory
+from bot.factory import build_bot, build_dispatcher
+from bot.lifecycle import check_database
 
 logger = logging.getLogger(__name__)
 
-
-async def run_polling(settings: Settings) -> None:
-    """Receive updates with long polling."""
-    bot = create_bot(settings)
-    dispatcher = create_dispatcher(settings)
-    await dispatcher.start_polling(
-        bot,
-        allowed_updates=dispatcher.resolve_used_update_types(),
-    )
+ALLOWED_UPDATES: Final = ["message", "callback_query", "my_chat_member"]
 
 
-async def healthcheck(_: web.Request) -> web.Response:
-    """Liveness probe for container orchestrators (webhook mode only)."""
-    return web.json_response({"status": "ok"})
+def format_config_errors(error: ValidationError) -> str:
+    """Describe invalid settings without echoing their values (a URL may hold a password)."""
+    lines = ["Invalid configuration:"]
+    for item in error.errors(include_url=False, include_context=False, include_input=False):
+        name = ".".join(str(part) for part in item["loc"]).upper() or "SETTINGS"
+        lines.append(f"  {name}: {item['msg']}")
+    return "\n".join(lines)
 
 
-async def create_web_app(settings: Settings) -> web.Application:
-    """Build the aiohttp application that receives Telegram webhook calls."""
-    bot = create_bot(settings)
-    dispatcher = create_dispatcher(settings)
-    secret = settings.webhook_secret
-
-    app = web.Application()
-    app.router.add_get("/health", healthcheck)
-    SimpleRequestHandler(
-        dispatcher=dispatcher,
-        bot=bot,
-        secret_token=secret.get_secret_value() if secret else None,
-    ).register(app, path=settings.webhook_path)
-    # Runs the dispatcher startup/shutdown hooks together with the web application.
-    setup_application(app, dispatcher, bot=bot)
-    return app
+async def run_bot(config: Settings) -> None:
+    """Assemble the bot and run long polling until a stop signal arrives."""
+    engine = create_engine(config.database_url)
+    try:
+        await check_database(engine)
+        session_factory = create_session_factory(engine)
+        bot = build_bot(config)
+        dispatcher = build_dispatcher(
+            config,
+            engine=engine,
+            session_factory=session_factory,
+            clock=SystemClock(),
+        )
+        await dispatcher.start_polling(bot, allowed_updates=ALLOWED_UPDATES)
+    finally:
+        await engine.dispose()
 
 
 def main() -> None:
-    """Start the bot in the mode selected by the settings."""
-    settings = get_settings()
-    setup_logging()
-
+    """Load the settings, configure logging and start the bot."""
     try:
-        if settings.webhook_enabled:
-            web.run_app(
-                create_web_app(settings),
-                host=settings.web_host,
-                port=settings.web_port,
-                print=None,
-            )
-        else:
-            asyncio.run(run_polling(settings))
-    except (KeyboardInterrupt, SystemExit):
+        config = Settings()  # type: ignore[call-arg]
+    except ValidationError as error:
+        raise SystemExit(format_config_errors(error)) from None
+
+    bot_logger.setup(config.log_level, json_logs=config.log_json)
+    logger.info("Starting PostedAI (env=%s)", config.env)
+    try:
+        asyncio.run(run_bot(config))
+    except KeyboardInterrupt:
         logger.info("Bot stopped")

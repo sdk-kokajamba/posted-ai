@@ -11,7 +11,6 @@ from bot.exceptions.schedule import (
     ScheduleWindowError,
 )
 
-# Display labels -- kept separate so they can be localised later.
 _DAY_LABEL: Final[dict[Weekday, str]] = {
     Weekday.MON: "mo",
     Weekday.TUE: "tu",
@@ -27,8 +26,6 @@ _DAY_SEPARATOR: Final = "_"
 
 class Schedule:
     """Stateless conversions for the day/time schedule columns."""
-
-    # ---------------------------------------------------------------- days
 
     @staticmethod
     def days_to_mask(days: Iterable[Weekday]) -> int:
@@ -76,8 +73,6 @@ class Schedule:
             raise ScheduleDayMaskError(value)
         return Schedule.days_to_mask(days)
 
-    # ---------------------------------------------------------------- time
-
     @staticmethod
     def parse_time(value: str) -> tuple[int, int | None]:
         """Parse ``"HH:MM"`` or ``"HH:MM-HH:MM"`` into ``(start, end|None)``.
@@ -113,8 +108,6 @@ class Schedule:
             return _format_hhmm(start)
         return f"{_format_hhmm(start)}-{_format_hhmm(end)}"
 
-    # ------------------------------------------------------------ combined
-
     @staticmethod
     def is_active_now(
         *,
@@ -148,11 +141,6 @@ class Schedule:
             return start_minute <= current <= end_minute
 
         return current >= start_minute or current <= end_minute
-
-
-# ---------------------------------------------------------------------------
-# module-level helpers
-# ---------------------------------------------------------------------------
 
 
 def _parse_hhmm(value: str, raw_value: str) -> int:

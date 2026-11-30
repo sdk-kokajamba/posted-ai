@@ -1,19 +1,15 @@
-"""Global error handler."""
+"""Global error handler, registered on the root ``Dispatcher`` with ``dp.errors``."""
 
 import logging
 
-from aiogram import Router
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types.error_event import ErrorEvent
 
 logger = logging.getLogger(__name__)
 
-router = Router(name="errors")
-
 USER_ERROR_TEXT = "Что-то пошло не так. Мы уже разбираемся, попробуйте позже."
 
 
-@router.errors()
 async def on_error(event: ErrorEvent) -> bool:
     """Log the exception and tell the user that something went wrong."""
     update = event.update

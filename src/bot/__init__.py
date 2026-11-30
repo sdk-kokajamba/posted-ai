@@ -1,1 +1,1 @@
-"""Telegram bot template built with aiogram 3 and async SQLAlchemy 2."""
+"""PostedAI: a Telegram bot that generates channel posts with an LLM and publishes them."""

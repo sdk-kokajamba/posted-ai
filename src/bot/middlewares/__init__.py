@@ -1,7 +1,15 @@
-"""Outer middlewares registered on ``dispatcher.update`` (see ``bot.factory``)."""
+"""Middlewares in the order they are registered (see ``bot.factory.build_dispatcher``)."""
 
-from bot.middlewares.db import DbSessionMiddleware
+from bot.middlewares.db import DbMiddleware
+from bot.middlewares.services import ServicesMiddleware
+from bot.middlewares.streak import StreakMiddleware
 from bot.middlewares.throttling import ThrottlingMiddleware
 from bot.middlewares.user import UserMiddleware
 
-__all__ = ["DbSessionMiddleware", "ThrottlingMiddleware", "UserMiddleware"]
+__all__ = [
+    "DbMiddleware",
+    "ServicesMiddleware",
+    "StreakMiddleware",
+    "ThrottlingMiddleware",
+    "UserMiddleware",
+]
