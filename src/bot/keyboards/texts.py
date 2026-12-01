@@ -26,6 +26,31 @@ HELP_TEXT = (
 )
 
 
+# Standard buttons
+BTN_BACK = "‹ Назад"
+BTN_HOME = "В меню"
+BTN_CANCEL = "Отмена"
+BTN_RETRY = "Повторить"
+
+# Buttons of the error screens
+BTN_TO_CHANNELS = "К каналам"
+BTN_TO_PROMPTS = "К промптам"
+BTN_CREATE_PROMPT = "Создать промпт"
+BTN_CHECK_RIGHTS = "Проверить права"
+BTN_REBIND_CHANNEL = "Перепривязать канал"
+BTN_TO_MODERATION = "К модерации"
+BTN_TO_POSTS = "К постам"
+BTN_EDIT = "Редактировать"
+
+# Leaving a form with unsaved changes (S-UNSAVED)
+UNSAVED_TEXT = "Есть несохранённые изменения. Выйти без сохранения?"
+BTN_UNSAVED_EXIT = "Выйти без сохранения"
+BTN_UNSAVED_STAY = "Продолжить"
+
+# Added to an error text when the same error repeats several times in a row
+ERROR_STREAK_HINT = "Если повторяется, попробуйте позже."
+
+
 class MenuButton(StrEnum):
     CREATE_POST = "Создать пост"
     GEN_POST = "Сгенерировать пост"

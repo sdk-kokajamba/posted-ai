@@ -1,28 +1,48 @@
-"""Inline keyboards."""
+"""Builders of the inline keyboards that are shared by all screens."""
 
-from aiogram.types import InlineKeyboardMarkup
-from aiogram.utils.keyboard import InlineKeyboardBuilder
+from collections.abc import Iterable
 
-from bot.db.models import PostStatus
-from bot.keyboards.callbacks import (
-    ChannelAction,
-    ChannelCallback,
-    MenuAction,
-    MenuCallback,
-    PostCallback,
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from bot.keyboards.callbacks import NavAction, NavCb
+from bot.keyboards.texts import (
+    BTN_BACK,
+    BTN_CANCEL,
+    BTN_HOME,
+    BTN_UNSAVED_EXIT,
+    BTN_UNSAVED_STAY,
 )
 
 
-def menu_new_user_inline() -> InlineKeyboardMarkup:
-    """Main menu shown after /start if new user"""
-    builder = InlineKeyboardBuilder()
-    builder.button(text="Привязать канал", callback_data=ChannelCallback(action=ChannelAction.BIND))
-    builder.button(text="Пропустить, осмотрюсь", callback_data=MenuCallback(action=MenuAction.MAIN))
-    return builder.as_markup()
+def _nav_button(text: str, action: NavAction) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=text, callback_data=NavCb(a=action).pack())
 
 
-def menu_return_user_inline() -> InlineKeyboardMarkup:
-    builder = InlineKeyboardBuilder()
-    builder.button(text="Открыть меню", callback_data=MenuCallback(action=MenuAction.MAIN))
-    builder.button(text="Мои посты", callback_data=PostCallback(action=PostStatus.ACT))
-    return builder.as_markup()
+def back_home_row() -> list[InlineKeyboardButton]:
+    """``[‹ Назад] [В меню]``."""
+    return [_nav_button(BTN_BACK, "back"), _nav_button(BTN_HOME, "home")]
+
+
+def error_keyboard(actions: Iterable[tuple[str, str]]) -> InlineKeyboardMarkup:
+    """Keyboard of an error screen: one button per ``(text, callback_data)``, then back/home."""
+    rows = [
+        [InlineKeyboardButton(text=text, callback_data=callback_data)]
+        for text, callback_data in actions
+    ]
+    rows.append(back_home_row())
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def cancel_keyboard() -> InlineKeyboardMarkup:
+    """``[Отмена]`` under the step of a form."""
+    return InlineKeyboardMarkup(inline_keyboard=[[_nav_button(BTN_CANCEL, "cancel")]])
+
+
+def unsaved_keyboard() -> InlineKeyboardMarkup:
+    """``[Выйти без сохранения] [Продолжить]``."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [_nav_button(BTN_UNSAVED_EXIT, "exit")],
+            [_nav_button(BTN_UNSAVED_STAY, "stay")],
+        ]
+    )

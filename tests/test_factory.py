@@ -9,12 +9,13 @@ from aiogram import Dispatcher
 from aiogram.enums import ParseMode
 from aiogram.fsm.middleware import FSMContextMiddleware
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.fsm.storage.redis import RedisStorage
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from bot.clock import SystemClock
 from bot.config import Settings
 from bot.db.engine import create_engine, create_session_factory
-from bot.factory import build_bot, build_dispatcher
+from bot.factory import build_bot, build_dispatcher, build_storage
 from bot.handlers import router as root_router
 from bot.handlers.errors import on_error
 from bot.lifecycle import on_shutdown, on_startup
@@ -120,8 +121,23 @@ def test_routers_are_included_in_the_documented_order(dispatcher: Dispatcher) ->
     assert [router.name for router in root_router.sub_routers] == EXPECTED_ROUTERS
 
 
-def test_fsm_state_is_kept_in_memory(dispatcher: Dispatcher) -> None:
+def test_fsm_state_is_kept_in_memory_without_redis(dispatcher: Dispatcher) -> None:
     assert isinstance(dispatcher.storage, MemoryStorage)
+
+
+def test_storage_is_in_memory_when_redis_is_not_configured(config: Settings) -> None:
+    assert isinstance(build_storage(config), MemoryStorage)
+
+
+async def test_storage_is_redis_when_redis_url_is_set(config: Settings) -> None:
+    redis_config = config.model_copy(update={"redis_url": "redis://localhost:6379/0"})
+
+    storage = build_storage(redis_config)
+
+    try:
+        assert isinstance(storage, RedisStorage)
+    finally:
+        await storage.close()
 
 
 def test_error_handler_is_registered_on_the_dispatcher(dispatcher: Dispatcher) -> None:

@@ -17,5 +17,5 @@ class AutoPostPage:
 class AutoPostRepository(BaseRepository):
     """Data access for :class:`~bot.db.models.AutoPost`.
 
-    The repository never commits: the transaction is owned by ``DbSessionMiddleware``.
+    The repository never commits: the transaction boundary belongs to the service layer.
     """

@@ -43,4 +43,7 @@ RUN mkdir -p /app/data && chown app:app /app/data
 
 USER app
 
+# Only used in webhook mode
+EXPOSE 8080
+
 CMD ["python", "-m", "bot"]

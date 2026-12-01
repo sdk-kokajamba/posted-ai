@@ -15,5 +15,5 @@ class PostPage:
 class PostRepository(BaseRepository):
     """Data access for :class:`~bot.db.models.Post`.
 
-    The repository never commits: the transaction is owned by ``DbSessionMiddleware``.
+    The repository never commits: the transaction boundary belongs to the service layer.
     """

@@ -1,10 +1,16 @@
-"""Settings (environment variables) and Limits (constants)."""
+"""Settings (environment variables) and Limits (constants).
+
+``Settings`` is the only source of runtime configuration. Besides the variables of the
+specification it keeps two optional features of the project template: ``REDIS_URL`` (FSM state
+survives restarts) and the webhook variables (``WEBHOOK_*``, ``WEB_*``). ``Limits`` holds the
+numbers that validation.
+"""
 
 import re
 from datetime import timedelta
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _SUPPORTED_DATABASE_PREFIXES: Final = ("postgresql+asyncpg://", "sqlite+aiosqlite://")
@@ -24,7 +30,14 @@ class _ImmutableMeta(type):
 
 
 class Limits(metaclass=_ImmutableMeta):
-    """Constants shared by validation, services and texts. Immutable, never instantiated."""
+    """Constants shared by validation, services and texts. Immutable, never instantiated.
+
+    Units: a name with a unit suffix (``_H`` hours, ``_DAYS`` days, ``_MINUTE`` minute of the
+    day) is an ``int`` in that unit. Spans that are added to or subtracted from a ``datetime``
+    are ``timedelta``. Spans passed to ``asyncio`` or compared with ``time.monotonic()`` are
+    ``float`` seconds. The only exception is ``REPORT_LATE_LIMIT``: it is compared with minutes
+    of the day, so it is an ``int`` number of minutes.
+    """
 
     def __new__(cls, *args: object, **kwargs: object) -> "Limits":
         raise TypeError("Limits is a namespace of constants and cannot be instantiated")
@@ -125,15 +138,24 @@ class DatabaseSettings(_EnvSettings):
 class Settings(DatabaseSettings):
     """All application settings."""
 
-    # Telegram
     bot_token: SecretStr
     admin_ids: Annotated[list[int], NoDecode] = Field(default_factory=list)
-
     # ``module:Class`` of an ``AIGenerator`` implementation
     ai_backend: str = "bot.ai.fake:FakeAIGenerator"
     env: Literal["dev", "prod", "test"] = "dev"
     log_level: str = "INFO"
     log_json: bool = False
+
+    # FSM storage: Redis if ``redis_url`` is set, in-memory otherwise
+    redis_url: str | None = None
+
+    # Update delivery: long polling by default, webhook if ``webhook_base_url`` is set
+    webhook_base_url: str | None = None
+    webhook_path: str = Field(default="/webhook", pattern=r"^/")
+    webhook_secret: SecretStr | None = None
+    web_host: str = "0.0.0.0"
+    web_port: int = Field(default=8080, ge=1, le=65535)
+    drop_pending_updates: bool = False
 
     @field_validator("admin_ids", mode="before")
     @classmethod
@@ -161,3 +183,22 @@ class Settings(DatabaseSettings):
         if level not in _LOG_LEVELS:
             raise ValueError(f"LOG_LEVEL must be one of {', '.join(sorted(_LOG_LEVELS))}")
         return level
+
+    @model_validator(mode="after")
+    def check_webhook_secret(self) -> Self:
+        """Telegram signs webhook calls with a secret; refuse to run without one."""
+        if self.webhook_base_url and self.webhook_secret is None:
+            raise ValueError("WEBHOOK_SECRET must be set when WEBHOOK_BASE_URL is used")
+        return self
+
+    @property
+    def webhook_enabled(self) -> bool:
+        """Whether updates are delivered through a webhook instead of long polling."""
+        return bool(self.webhook_base_url)
+
+    @property
+    def webhook_url(self) -> str | None:
+        """Full public webhook URL, or ``None`` when long polling is used."""
+        if not self.webhook_base_url:
+            return None
+        return f"{self.webhook_base_url.rstrip('/')}{self.webhook_path}"

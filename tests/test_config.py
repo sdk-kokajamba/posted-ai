@@ -31,6 +31,13 @@ def test_defaults() -> None:
     assert settings.env == "dev"
     assert settings.log_level == "INFO"
     assert settings.log_json is False
+    assert settings.redis_url is None
+    assert settings.webhook_base_url is None
+    assert settings.webhook_path == "/webhook"
+    assert settings.webhook_secret is None
+    assert settings.web_host == "0.0.0.0"
+    assert settings.web_port == 8080
+    assert settings.drop_pending_updates is False
 
 
 def test_bot_token_and_database_url_are_required() -> None:
@@ -174,15 +181,93 @@ def test_malformed_ai_backend_is_rejected(monkeypatch: pytest.MonkeyPatch, value
 
 
 @pytest.mark.usefixtures("required_env")
-def test_variables_of_the_old_template_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-    monkeypatch.setenv("WEBHOOK_BASE_URL", "https://bot.example.com")
+def test_unknown_variables_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_ECHO", "true")
     monkeypatch.setenv("THROTTLE_RATE_LIMIT", "1")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "shared-with-compose")
 
     settings = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
 
-    assert not hasattr(settings, "redis_url")
-    assert not hasattr(settings, "webhook_base_url")
+    assert not hasattr(settings, "database_echo")
+    assert not hasattr(settings, "throttle_rate_limit")
+    assert not hasattr(settings, "postgres_password")
+
+
+@pytest.mark.usefixtures("required_env")
+def test_empty_redis_url_means_memory_storage(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REDIS_URL", "")
+
+    assert Settings(_env_file=None).redis_url is None  # pyright: ignore[reportCallIssue]
+
+
+@pytest.mark.usefixtures("required_env")
+def test_redis_url_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+
+    assert Settings(_env_file=None).redis_url == "redis://localhost:6379/0"  # pyright: ignore[reportCallIssue]
+
+
+@pytest.mark.usefixtures("required_env")
+def test_long_polling_is_the_default() -> None:
+    settings = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    assert not settings.webhook_enabled
+    assert settings.webhook_url is None
+
+
+@pytest.mark.usefixtures("required_env")
+def test_webhook_requires_a_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WEBHOOK_BASE_URL", "https://bot.example.com")
+
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    assert "WEBHOOK_SECRET" in str(error.value)
+
+
+@pytest.mark.usefixtures("required_env")
+def test_webhook_url_is_built_from_base_url_and_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WEBHOOK_BASE_URL", "https://bot.example.com/")
+    monkeypatch.setenv("WEBHOOK_SECRET", "s3cret")
+
+    settings = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    assert settings.webhook_enabled
+    assert settings.webhook_url == "https://bot.example.com/webhook"
+
+
+@pytest.mark.usefixtures("required_env")
+def test_webhook_path_can_be_customized(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WEBHOOK_BASE_URL", "https://bot.example.com")
+    monkeypatch.setenv("WEBHOOK_SECRET", "s3cret")
+    monkeypatch.setenv("WEBHOOK_PATH", "/tg/updates")
+
+    assert Settings(_env_file=None).webhook_url == "https://bot.example.com/tg/updates"  # pyright: ignore[reportCallIssue]
+
+
+@pytest.mark.usefixtures("required_env")
+def test_webhook_path_must_start_with_a_slash(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WEBHOOK_PATH", "webhook")
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+
+@pytest.mark.usefixtures("required_env")
+@pytest.mark.parametrize("port", ["0", "65536", "-1"])
+def test_web_port_must_be_a_valid_port(monkeypatch: pytest.MonkeyPatch, port: str) -> None:
+    monkeypatch.setenv("WEB_PORT", port)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+
+@pytest.mark.usefixtures("required_env")
+def test_webhook_secret_is_not_shown_in_repr(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WEBHOOK_BASE_URL", "https://bot.example.com")
+    monkeypatch.setenv("WEBHOOK_SECRET", "s3cret-value")
+
+    assert "s3cret-value" not in repr(Settings(_env_file=None))  # pyright: ignore[reportCallIssue]
 
 
 def test_settings_are_read_from_an_env_file(tmp_path: Path) -> None:

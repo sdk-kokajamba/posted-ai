@@ -36,7 +36,7 @@ test:  ## Run the tests
 
 check: lint typecheck test  ## Run all checks (same as CI)
 
-up:  ## Start PostgreSQL, run migrations and start the bot in Docker
+up:  ## Start PostgreSQL and Redis, run migrations and start the bot in Docker
 	docker compose up --build -d
 
 down:  ## Stop the Docker services

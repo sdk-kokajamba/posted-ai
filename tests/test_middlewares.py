@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiogram import types
 from aiogram.exceptions import TelegramAPIError
+from aiogram.fsm.context import FSMContext
 from aiogram.methods import AnswerCallbackQuery
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -20,6 +21,8 @@ from bot.middlewares import (
     ThrottlingMiddleware,
     UserMiddleware,
 )
+from bot.states.session import STREAK_KEY
+from bot.ui.renderer import Renderer
 
 
 class Ticker:
@@ -318,15 +321,152 @@ async def test_session_is_closed_even_without_an_open_transaction() -> None:
     session.close.assert_awaited_once()
 
 
-@pytest.mark.parametrize("middleware_class", [ServicesMiddleware, UserMiddleware, StreakMiddleware])
-async def test_placeholder_middlewares_pass_everything_through(
-    middleware_class: type[ServicesMiddleware | UserMiddleware | StreakMiddleware],
+async def test_services_middleware_provides_a_renderer_for_a_message(
+    fsm_state: FSMContext,
 ) -> None:
+    update = message_update(user_id=1)
+    data: dict[str, Any] = {"bot": AsyncMock(), "state": fsm_state}
+    handler = AsyncMock(return_value="handled")
+
+    result = await ServicesMiddleware()(handler, update, data)
+
+    assert result == "handled"
+    assert isinstance(data["ui"], Renderer)
+    assert data["ui"]._event is update.message
+    handler.assert_awaited_once_with(update, data)
+
+
+async def test_services_middleware_provides_a_renderer_for_a_button_press(
+    fsm_state: FSMContext,
+) -> None:
+    bot = AsyncMock()
+    update = callback_update(user_id=1, bot=bot)
+    data: dict[str, Any] = {"bot": bot, "state": fsm_state}
+
+    await ServicesMiddleware()(AsyncMock(), update, data)
+
+    assert data["ui"]._event is update.callback_query
+
+
+async def test_services_middleware_gives_no_renderer_to_service_updates(
+    fsm_state: FSMContext,
+) -> None:
+    data: dict[str, Any] = {"bot": AsyncMock(), "state": fsm_state}
+
+    await ServicesMiddleware()(AsyncMock(), my_chat_member_update(user_id=1), data)
+
+    assert "ui" not in data
+
+
+@pytest.mark.parametrize("missing", ["bot", "state"])
+async def test_services_middleware_needs_the_bot_and_the_state(
+    fsm_state: FSMContext, missing: str
+) -> None:
+    data: dict[str, Any] = {"bot": AsyncMock(), "state": fsm_state}
+    del data[missing]
+    handler = AsyncMock(return_value="handled")
+
+    result = await ServicesMiddleware()(handler, message_update(user_id=1), data)
+
+    assert result == "handled"
+    assert "ui" not in data
+
+
+async def test_services_middleware_passes_other_events_through() -> None:
+    data: dict[str, Any] = {}
+    handler = AsyncMock(return_value="handled")
+
+    assert await ServicesMiddleware()(handler, make_user(1), data) == "handled"
+    assert data == {}
+
+
+async def failing_handler(event: object, data: dict[str, Any]) -> None:
+    raise RuntimeError("boom")
+
+
+async def streak_of(state: FSMContext) -> Any:
+    return (await state.get_data()).get(STREAK_KEY)
+
+
+async def test_streak_counts_the_same_error_in_a_row(fsm_state: FSMContext) -> None:
+    middleware = StreakMiddleware()
+    data: dict[str, Any] = {"state": fsm_state}
+
+    for expected in (1, 2, 3):
+        with pytest.raises(RuntimeError, match="boom"):
+            await middleware(failing_handler, make_user(1), data)
+        assert await streak_of(fsm_state) == {"error": "RuntimeError", "count": expected}
+
+
+async def test_streak_restarts_when_the_error_class_changes(fsm_state: FSMContext) -> None:
+    middleware = StreakMiddleware()
+    data: dict[str, Any] = {"state": fsm_state}
+
+    async def other_failure(event: object, data: dict[str, Any]) -> None:
+        raise ValueError("other")
+
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            await middleware(failing_handler, make_user(1), data)
+    with pytest.raises(ValueError, match="other"):
+        await middleware(other_failure, make_user(1), data)
+
+    assert await streak_of(fsm_state) == {"error": "ValueError", "count": 1}
+
+
+async def test_streak_is_removed_by_a_successful_handler(fsm_state: FSMContext) -> None:
+    middleware = StreakMiddleware()
+    data: dict[str, Any] = {"state": fsm_state}
+    await fsm_state.update_data({"form": {"name": "draft"}})
+    with pytest.raises(RuntimeError):
+        await middleware(failing_handler, make_user(1), data)
+
+    result = await middleware(AsyncMock(return_value="handled"), make_user(1), data)
+
+    assert result == "handled"
+    assert await streak_of(fsm_state) is None
+    assert (await fsm_state.get_data())["form"] == {"name": "draft"}, "other keys are untouched"
+
+
+async def test_streak_leaves_the_data_alone_when_nothing_failed(fsm_state: FSMContext) -> None:
+    await StreakMiddleware()(AsyncMock(), make_user(1), {"state": fsm_state})
+
+    assert await fsm_state.get_data() == {}
+
+
+async def test_streak_works_without_a_state() -> None:
+    middleware = StreakMiddleware()
+
+    assert await middleware(AsyncMock(return_value="handled"), make_user(1), {}) == "handled"
+    with pytest.raises(RuntimeError, match="boom"):
+        await middleware(failing_handler, make_user(1), {})
+
+
+async def test_streak_bookkeeping_never_hides_the_error() -> None:
+    state = MagicMock()
+    state.get_data = AsyncMock(side_effect=ConnectionError("storage is down"))
+
+    with pytest.raises(RuntimeError, match="boom"):
+        await StreakMiddleware()(failing_handler, make_user(1), {"state": state})
+
+
+async def test_streak_bookkeeping_never_fails_a_successful_handler() -> None:
+    state = MagicMock()
+    state.get_data = AsyncMock(side_effect=ConnectionError("storage is down"))
+
+    result = await StreakMiddleware()(
+        AsyncMock(return_value="handled"), make_user(1), {"state": state}
+    )
+
+    assert result == "handled"
+
+
+async def test_user_middleware_passes_everything_through_for_now() -> None:
     handler = AsyncMock(return_value="handled")
     update = types.Update(update_id=1)
     data: dict[str, Any] = {"key": "value"}
 
-    result = await middleware_class()(handler, update, data)
+    result = await UserMiddleware()(handler, update, data)
 
     assert result == "handled"
     assert data == {"key": "value"}

@@ -4,6 +4,9 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.base import StorageKey
+from aiogram.fsm.storage.memory import MemoryStorage
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.pool import StaticPool
@@ -20,6 +23,13 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make tests independent of the environment variables of the machine they run on."""
     for field_name in Settings.model_fields:
         monkeypatch.delenv(field_name.upper(), raising=False)
+
+
+@pytest.fixture
+def fsm_state() -> FSMContext:
+    """A real FSM context over in-memory storage, as one private chat would have."""
+    key = StorageKey(bot_id=1, chat_id=100, user_id=100)
+    return FSMContext(storage=MemoryStorage(), key=key)
 
 
 @pytest_asyncio.fixture

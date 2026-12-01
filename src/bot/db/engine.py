@@ -24,8 +24,13 @@ def _ensure_sqlite_directory(url: str) -> None:
 
 
 def create_engine(url: str, *, echo: bool = False, **kwargs: Any) -> AsyncEngine:
-    """Create an async engine. Extra keyword arguments go to ``create_async_engine``."""
+    """Create an async engine. Extra keyword arguments go to ``create_async_engine``.
+
+    Statement parameters are hidden from error messages by default: they may contain texts of
+    posts and prompts, which must never reach the log.
+    """
     _ensure_sqlite_directory(url)
+    kwargs.setdefault("hide_parameters", True)
     return create_async_engine(url, echo=echo, pool_pre_ping=True, **kwargs)
 
 

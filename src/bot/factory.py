@@ -3,7 +3,9 @@
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.fsm.storage.base import BaseStorage, DefaultKeyBuilder
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.fsm.storage.redis import RedisStorage
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from bot.clock import Clock
@@ -28,6 +30,20 @@ def build_bot(config: Settings) -> Bot:
     )
 
 
+def build_storage(config: Settings) -> BaseStorage:
+    """Use Redis for FSM data when configured, so conversation state survives restarts.
+
+    Without ``REDIS_URL`` the state lives in process memory and is lost on restart. Redis
+    stores FSM data as JSON, so forms must keep only JSON-serializable values in it.
+    """
+    if config.redis_url:
+        return RedisStorage.from_url(
+            config.redis_url,
+            key_builder=DefaultKeyBuilder(with_bot_id=True),
+        )
+    return MemoryStorage()
+
+
 def build_dispatcher(
     config: Settings,
     *,
@@ -40,7 +56,7 @@ def build_dispatcher(
     Call it once per process: the routers are module-level objects and aiogram allows a router
     to be attached to only one parent.
     """
-    dispatcher = Dispatcher(storage=MemoryStorage())
+    dispatcher = Dispatcher(storage=build_storage(config))
 
     # "Workflow data": handlers, filters, middlewares and lifecycle hooks receive these objects
     # by declaring a parameter with the same name. ``engine`` is only for the lifecycle hooks.

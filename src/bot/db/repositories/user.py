@@ -15,7 +15,7 @@ from bot.exceptions.user import UserNotFoundError
 class UserRepository(BaseRepository):
     """Data access for :class:`~bot.db.models.User`.
 
-    The repository never commits: the transaction is owned by ``DbSessionMiddleware``.
+    The repository never commits: the transaction boundary belongs to the service layer.
     """
 
     async def get(self, user_id: int) -> User:

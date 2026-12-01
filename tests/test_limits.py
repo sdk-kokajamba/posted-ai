@@ -86,7 +86,7 @@ def test_attributes_cannot_be_changed() -> None:
     with pytest.raises(AttributeError):
         Limits.MAX_CHANNELS = 6  # type: ignore[misc]
     with pytest.raises(AttributeError):
-        del Limits.MAX_CHANNELS
+        del Limits.MAX_CHANNELS  # type: ignore[attr-defined]
     with pytest.raises(AttributeError):
         Limits.NEW_LIMIT = 1  # type: ignore[attr-defined]
 
